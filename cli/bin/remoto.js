@@ -15,14 +15,15 @@ import pty from 'node-pty';
 import qrcode from 'qrcode-terminal';
 import WebSocket from 'ws';
 import chalk from 'chalk';
-import { randomBytes } from 'crypto';
 import { createRequire } from 'module';
+import { RealtimeClient } from '@supabase/realtime-js';
+import { connectChannel, createSecret } from '../lib/channel.js';
+import { createHost } from '../lib/host.js';
 
 // Configuration
-const WS_SERVER_URL = process.env.REMOTO_WS_URL || 'wss://remoto-ws.fly.dev';
 const WEB_APP_URL = process.env.REMOTO_WEB_URL || 'https://remoto.pablostanley.com';
-const CONFIG_DIR = path.join(os.homedir(), '.remoto');
-const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
+const MAX_SESSION_MS = 60 * 60 * 1000; // 1 hour
+const WARN_BEFORE_MS = 5 * 60 * 1000;
 
 // Sensitive environment variable patterns to filter out
 const SENSITIVE_ENV_PATTERNS = [
@@ -47,114 +48,13 @@ function getSanitizedEnv() {
   return env;
 }
 
-// Load saved config
-function loadConfig() {
-  try {
-    if (fs.existsSync(CONFIG_FILE)) {
-      return JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
-    }
-  } catch (e) {
-    // Ignore errors
-  }
-  return {};
-}
-
-// Save config
-function saveConfig(config) {
-  try {
-    if (!fs.existsSync(CONFIG_DIR)) {
-      fs.mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
-    }
-    fs.writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2), { mode: 0o600 });
-  } catch (e) {
-    // Ignore errors
-  }
-}
-
-// Open URL in browser
-async function openBrowser(url) {
-  const { exec } = await import('child_process');
-  const platform = os.platform();
-
-  let command;
-  if (platform === 'darwin') {
-    command = `open "${url}"`;
-  } else if (platform === 'win32') {
-    command = `start "" "${url}"`;
-  } else {
-    command = `xdg-open "${url}"`;
-  }
-
-  exec(command, (err) => {
-    if (err) {
-      console.log(chalk.dim(`  couldn't open browser automatically`));
-      console.log(chalk.dim(`  open this URL manually: ${url}`));
-    }
-  });
-}
-
-// Poll for auth completion
-async function pollForAuth(deviceCode) {
-  const pollUrl = `${WEB_APP_URL}/api/cli-auth/poll?code=${deviceCode}`;
-
-  for (let i = 0; i < 60; i++) { // Poll for 5 minutes max
-    await new Promise(r => setTimeout(r, 5000)); // Wait 5 seconds
-
-    try {
-      const response = await fetch(pollUrl);
-      const data = await response.json();
-
-      if (data.status === 'authorized' && data.token) {
-        return data.token;
-      } else if (data.status === 'expired') {
-        return null;
-      }
-      // status === 'pending' - keep polling
-    } catch (e) {
-      // Network error, keep trying
-    }
-  }
-
-  return null;
-}
-
-// Main auth flow
-async function authenticate() {
-  const config = loadConfig();
-
-  // Check if we have a saved token
-  if (config.token) {
-    return config.token;
-  }
-
-  // No token - need to authenticate via browser
-  console.log(chalk.yellow('  login required\n'));
-
-  // Generate device code
-  const deviceCode = randomBytes(16).toString('hex');
-  const authUrl = `${WEB_APP_URL}/cli-auth?code=${deviceCode}`;
-
-  console.log(chalk.white('  opening browser to login...\n'));
-
-  await openBrowser(authUrl);
-
-  console.log(chalk.dim(`  if browser didn't open, go to:`));
-  console.log(chalk.cyan(`  ${authUrl}\n`));
-  console.log(chalk.dim('  waiting for login...'));
-
-  const token = await pollForAuth(deviceCode);
-
-  if (!token) {
-    console.log(chalk.red('\n  login timed out or was cancelled'));
-    console.log(chalk.dim('  run `npx remotosh` to try again\n'));
-    process.exit(1);
-  }
-
-  // Save token
-  saveConfig({ token });
-  console.log(chalk.green('\n  logged in successfully!\n'));
-
-  return token;
+// Where messages travel. Asked for at startup so it can move without a new CLI release.
+async function loadRealtimeConfig() {
+  const response = await fetch(`${WEB_APP_URL}/api/realtime`, { signal: AbortSignal.timeout(10000) });
+  if (!response.ok) throw new Error(`server returned ${response.status}`);
+  const { url, key } = await response.json();
+  if (!url || !key) throw new Error('server sent an incomplete answer');
+  return { url, key };
 }
 
 // Detect shell
@@ -215,7 +115,7 @@ let cols = process.stdout.columns || 80;
 let rows = process.stdout.rows || 24;
 
 // Version
-const VERSION = '1.3.6';
+const VERSION = '2.0.0';
 
 // Show help
 function showHelp() {
@@ -223,10 +123,7 @@ function showHelp() {
   console.log(chalk.dim('  control your terminal from your phone\n'));
   console.log('  ' + chalk.bold('Usage:'));
   console.log('    remoto              Start a new session');
-  console.log('    remoto status       Check login status');
-  console.log('    remoto logout       Log out and clear saved token');
   console.log('    remoto doctor       Diagnose common issues');
-  console.log('    remoto open         Open dashboard in browser');
   console.log('    remoto help         Show this help message');
   console.log('    remoto --version    Show version\n');
   console.log('  ' + chalk.bold('More info:'));
@@ -238,19 +135,6 @@ function showVersion() {
   console.log(`remotosh v${VERSION}`);
 }
 
-// Check status
-function showStatus() {
-  const config = loadConfig();
-  console.log(chalk.bold.white('\n  remoto status\n'));
-  if (config.token) {
-    console.log(chalk.green('  ✓ logged in'));
-    console.log(chalk.dim('    token saved in ~/.remoto/config.json\n'));
-  } else {
-    console.log(chalk.yellow('  ✗ not logged in'));
-    console.log(chalk.dim('    run `remoto` to log in\n'));
-  }
-}
-
 // Run diagnostics
 async function runDoctor() {
   console.log(chalk.bold.white('\n  remoto doctor\n'));
@@ -259,10 +143,10 @@ async function runDoctor() {
   // Check Node version
   const nodeVersion = process.version;
   const majorVersion = parseInt(nodeVersion.slice(1).split('.')[0], 10);
-  if (majorVersion >= 18) {
+  if (majorVersion >= 20) {
     console.log(chalk.green(`  ✓ Node.js ${nodeVersion}`));
   } else {
-    console.log(chalk.red(`  ✗ Node.js ${nodeVersion} (need v18+)`));
+    console.log(chalk.red(`  ✗ Node.js ${nodeVersion} (need v20+)`));
     issues++;
   }
 
@@ -298,23 +182,11 @@ async function runDoctor() {
 
   // Check network connectivity
   try {
-    const response = await fetch(`${WEB_APP_URL}`, { method: 'HEAD' });
-    if (response.ok) {
-      console.log(chalk.green('  ✓ network connectivity'));
-    } else {
-      console.log(chalk.yellow('  ? network: server returned ' + response.status));
-    }
+    await loadRealtimeConfig();
+    console.log(chalk.green('  ✓ network connectivity'));
   } catch (err) {
-    console.log(chalk.red('  ✗ network: cannot reach remoto.pablostanley.com'));
+    console.log(chalk.red(`  ✗ network: cannot reach ${new URL(WEB_APP_URL).host} (${err.message})`));
     issues++;
-  }
-
-  // Check config
-  const config = loadConfig();
-  if (config.token) {
-    console.log(chalk.green('  ✓ logged in'));
-  } else {
-    console.log(chalk.yellow('  ○ not logged in (run `remoto` to log in)'));
   }
 
   console.log('');
@@ -323,12 +195,6 @@ async function runDoctor() {
   } else {
     console.log(chalk.yellow(`  found ${issues} issue${issues > 1 ? 's' : ''}\n`));
   }
-}
-
-// Open dashboard in browser
-async function openDashboard() {
-  console.log(chalk.dim('\n  opening dashboard...\n'));
-  await openBrowser(`${WEB_APP_URL}/dashboard`);
 }
 
 // Main
@@ -349,20 +215,14 @@ async function main() {
       process.exit(0);
 
     case 'status':
-      showStatus();
-      process.exit(0);
-
     case 'logout':
-      saveConfig({});
-      console.log(chalk.green('\n  logged out successfully\n'));
+    case 'open':
+      console.log(chalk.dim('\n  remoto has no accounts anymore, so there is nothing to log in to.'));
+      console.log(chalk.dim('  run `remoto` to start a session\n'));
       process.exit(0);
 
     case 'doctor':
       await runDoctor();
-      process.exit(0);
-
-    case 'open':
-      await openDashboard();
       process.exit(0);
 
     case undefined:
@@ -388,112 +248,85 @@ async function main() {
     process.exit(1);
   }
 
-  // Authenticate
-  const token = await authenticate();
+  if (!process.stdin.isTTY) {
+    console.error(chalk.red('  remoto needs an interactive terminal\n'));
+    process.exit(1);
+  }
 
   console.log(chalk.dim('  connecting...'));
 
-  // Connect to WebSocket server
-  const wsUrl = `${WS_SERVER_URL}/cli/?token=${encodeURIComponent(token)}`;
-  const ws = new WebSocket(wsUrl);
-
-  let ptyProcess = null;
-  let sessionId = null;
-  let sessionToken = null;
-  let maxDuration = null;
-  let outputBuffer = '';
-  let flushTimeout = null;
-
-  ws.on('open', () => {
-    // Connection established, wait for session_created message
-  });
-
-  ws.on('message', (data) => {
-    try {
-      const message = JSON.parse(data.toString());
-      handleServerMessage(message);
-    } catch (err) {
-      // Ignore invalid messages
-    }
-  });
-
-  ws.on('close', (code, reason) => {
-    const reasonStr = reason?.toString() || '';
-
-    if (code === 4001 || code === 4002) {
-      // Invalid/expired token - clear it and re-auth
-      saveConfig({});
-      console.log(chalk.yellow('\n  session expired, please login again'));
-      console.log(chalk.dim('  run `npx remotosh` to login\n'));
-    } else if (code === 4004) {
-      console.log(chalk.yellow('\n  session limit reached'));
-      console.log(chalk.dim('  free plan allows 5 concurrent sessions'));
-      console.log(chalk.dim('  close an existing session and try again\n'));
-    } else if (reasonStr.includes('expired')) {
-      console.log(chalk.yellow('\n  session expired (1 hour limit)'));
-      console.log(chalk.dim('  run `npx remotosh` to start a new session\n'));
-    } else {
-      console.log(chalk.dim(`\n  disconnected\n`));
-    }
-    cleanup();
-  });
-
-  ws.on('error', (err) => {
-    console.error(chalk.red(`\n  connection error: ${err.message}`));
-    if (err.message.includes('ECONNREFUSED')) {
-      console.log(chalk.dim('\n  make sure you have internet access'));
-    }
+  let config;
+  try {
+    config = await loadRealtimeConfig();
+  } catch (err) {
+    console.error(chalk.red(`\n  could not reach ${new URL(WEB_APP_URL).host}: ${err.message}`));
+    console.log(chalk.dim('  check your internet connection, or run `remoto doctor`\n'));
     process.exit(1);
-  });
+  }
 
-  function handleServerMessage(message) {
-    switch (message.type) {
-      case 'session_created':
-        sessionId = message.sessionId;
-        sessionToken = message.sessionToken;
-        maxDuration = message.maxDuration;
+  const secret = createSecret();
+  let ptyProcess = null;
+  let ending = false;
+
+  // The secret goes after the #, which browsers keep to themselves.
+  const connectionUrl = `${WEB_APP_URL}/s#${secret}`;
+
+  const host = await createHost({
+    secret,
+    connect: (handlers) =>
+      connectChannel({ RealtimeClient, transport: WebSocket, config, ...handlers }),
+    onInput: (data) => ptyProcess?.write(data),
+    onResize: (nextCols, nextRows) => ptyProcess?.resize(nextCols, nextRows),
+    onPhones: (count, change) => {
+      if (change > 0) {
+        console.log(chalk.green(`\n  phone connected`) + (count > 1 ? chalk.dim(` (${count} devices)`) : '') + '\n');
+      } else {
+        console.log(chalk.yellow(`\n  phone disconnected${count > 0 ? ` (${count} remaining)` : ''}\n`));
+      }
+    },
+    onEnd: () => finish('ended', 'session ended from your phone'),
+    onLink: (up) => {
+      if (up && !ptyProcess) {
+        clearTimeout(connectTimeout);
         showQRCode();
         startPTY();
-        break;
+        startClock();
+      }
+    },
+  });
 
-      case 'phone_connected':
-        console.log(chalk.green(`\n  phone connected`));
-        if (message.phoneCount > 1) {
-          console.log(chalk.dim(`  ${message.phoneCount} devices connected`));
-        }
-        console.log('');
-        break;
+  const connectTimeout = setTimeout(() => {
+    console.error(chalk.red('\n  could not open a connection. try again in a minute\n'));
+    process.exit(1);
+  }, 20000);
 
-      case 'phone_disconnected':
-        if (message.phoneCount > 0) {
-          console.log(chalk.yellow(`\n  phone disconnected (${message.phoneCount} remaining)\n`));
-        } else {
-          console.log(chalk.yellow(`\n  phone disconnected\n`));
-        }
-        break;
+  async function finish(reason, note, code = 0) {
+    if (ending) return;
+    ending = true;
+    console.log(chalk.dim(`\n  ${note}\n`));
+    await host.close(reason);
+    ptyProcess?.kill();
+    process.exit(code);
+  }
 
-      case 'session_expiring':
-        console.log(chalk.yellow(`\n  session expiring in ${message.minutesRemaining} minutes\n`));
-        break;
-
-      case 'input':
-        if (ptyProcess) {
-          ptyProcess.write(message.data);
-        }
-        break;
-
-      case 'resize':
-        if (ptyProcess && message.cols && message.rows) {
-          ptyProcess.resize(message.cols, message.rows);
-        }
-        break;
-    }
+  // Goes by the clock, since timers stop while the computer sleeps.
+  function startClock() {
+    const endsAt = Date.now() + MAX_SESSION_MS;
+    let warned = false;
+    setInterval(() => {
+      const left = endsAt - Date.now();
+      if (left <= 0) {
+        finish('expired', 'session expired (1 hour limit)');
+      } else if (left <= WARN_BEFORE_MS && !warned) {
+        warned = true;
+        const minutes = Math.ceil(left / 60000);
+        console.log(chalk.yellow(`\n  session expiring in ${minutes} minute${minutes === 1 ? '' : 's'}\n`));
+        host.warn(minutes);
+      }
+    }, 5000);
   }
 
   function showQRCode() {
-    const connectionUrl = `${WEB_APP_URL}/session/${sessionId}?token=${sessionToken}`;
-    const durationMinutes = maxDuration ? Math.floor(maxDuration / 60000) : 60;
-
     console.clear();
     console.log(chalk.bold.white('\n  remoto'));
     console.log(chalk.dim('  control your terminal from your phone\n'));
@@ -503,8 +336,8 @@ async function main() {
       console.log(indentedQr);
       console.log(chalk.dim(`\n  ${connectionUrl}\n`));
       console.log(chalk.dim('  scan the qr code or open the link on your phone'));
-      console.log(chalk.dim(`  session expires in ${durationMinutes} minutes`));
-      console.log(chalk.yellow('  ⚠ keep this qr code private - anyone with it can access your terminal'));
+      console.log(chalk.dim('  end-to-end encrypted, expires in 60 minutes'));
+      console.log(chalk.yellow('  ⚠ keep this link private - anyone with it can control your terminal'));
       console.log(chalk.dim('  tip: press Cmd+K (mac) or Ctrl+L (linux) to clear the screen\n'));
       console.log(chalk.dim('  waiting for connection...\n'));
       console.log(chalk.dim('─'.repeat(Math.min(cols, 60))));
@@ -544,34 +377,15 @@ async function main() {
         console.log(chalk.dim('  check your SHELL environment variable\n'));
       }
 
-      ws.close();
       process.exit(1);
     }
 
     ptyProcess.onData((data) => {
       process.stdout.write(data);
-      outputBuffer += data;
-
-      if (flushTimeout) clearTimeout(flushTimeout);
-      flushTimeout = setTimeout(() => {
-        if (outputBuffer && ws.readyState === WebSocket.OPEN) {
-          const chunks = chunkString(outputBuffer, 16000);
-          for (const chunk of chunks) {
-            ws.send(JSON.stringify({ type: 'output', data: chunk }));
-          }
-          outputBuffer = '';
-        }
-      }, 30);
+      host.output(data);
     });
 
-    ptyProcess.onExit(({ exitCode }) => {
-      console.log(chalk.dim(`\n  session ended`));
-      if (ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'exit', code: exitCode }));
-        ws.close();
-      }
-      process.exit(exitCode);
-    });
+    ptyProcess.onExit(({ exitCode }) => finish('exit', 'session ended', exitCode));
 
     process.stdout.on('resize', () => {
       cols = process.stdout.columns;
@@ -590,26 +404,9 @@ async function main() {
     });
   }
 
-  function cleanup() {
-    if (ptyProcess) {
-      ptyProcess.kill();
-    }
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.close();
-    }
-    process.exit();
-  }
-
-  process.on('SIGINT', cleanup);
-  process.on('SIGTERM', cleanup);
-}
-
-function chunkString(str, size) {
-  const chunks = [];
-  for (let i = 0; i < str.length; i += size) {
-    chunks.push(str.slice(i, i + size));
-  }
-  return chunks.length ? chunks : [''];
+  process.on('SIGINT', () => finish('ended', 'session ended'));
+  process.on('SIGTERM', () => finish('ended', 'session ended'));
+  process.on('SIGHUP', () => finish('ended', 'session ended'));
 }
 
 main().catch(err => {

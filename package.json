@@ -3,14 +3,13 @@
   "private": true,
   "workspaces": [
     "cli",
-    "server",
     "web"
   ],
   "scripts": {
     "dev": "npm run dev --workspace=web",
-    "dev:server": "npm run dev --workspace=server",
     "dev:cli": "npm run dev --workspace=cli",
     "build": "npm run build --workspace=web",
-    "build:server": "npm run build --workspace=server"
+    "test": "npm test --workspace=cli",
+    "sync:channel": "cp cli/lib/channel.js web/lib/channel.js"
   }
 }

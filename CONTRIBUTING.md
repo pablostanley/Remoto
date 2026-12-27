@@ -7,7 +7,6 @@ Thanks for your interest in contributing to Remoto! This guide will help you get
 ```
 remoto/
 ├── cli/          # Node.js CLI (npm: remotosh)
-├── server/       # WebSocket relay server (Fly.io)
 └── web/          # Next.js web app (Vercel)
 ```
 
@@ -29,48 +28,36 @@ cd Remoto
 ### 2. Set up the web app
 
 ```bash
-cd web
-cp .env.example .env.local
 npm install
+cp web/.env.example web/.env.local
 ```
 
-Edit `.env.local` with your Supabase credentials:
-- `NEXT_PUBLIC_SUPABASE_URL` - Your Supabase project URL
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY` - Your Supabase anon/public key
+Put your Supabase project's URL and publishable key in `web/.env.local`. Remoto only uses
+Realtime, so there are no tables to create.
 
 ```bash
 npm run dev
 ```
 
-### 3. Set up the WebSocket server
+### 3. Run the CLI against it
 
 ```bash
-cd server
-cp .env.example .env
-npm install
+REMOTO_WEB_URL=http://localhost:3000 npm run dev:cli
 ```
 
-Edit `.env` with your Supabase credentials:
-- `SUPABASE_URL` - Your Supabase project URL
-- `SUPABASE_SERVICE_KEY` - Your Supabase service role key
+### Tests
 
 ```bash
-npm run dev
+npm test
 ```
 
-### 4. Set up the CLI
+## How a session works
 
-```bash
-cd cli
-npm install
-npm link  # Makes 'remoto' command available globally
-```
-
-For local development, set these environment variables:
-```bash
-export REMOTO_WS_URL=ws://localhost:8080
-export REMOTO_WEB_URL=http://localhost:3000
-```
+The CLI makes a random secret and puts it after the `#` in the link. The channel name and the
+encryption keys come from that secret, on both ends. Supabase Realtime carries the messages but
+can't read them. `cli/lib/channel.js` has the encryption and connection, `cli/lib/host.js` is the
+computer's end and `web/lib/phone.ts` is the phone's. `web/lib/channel.js` is a copy: run
+`npm run sync:channel` after changing the original.
 
 ## Common Issues
 

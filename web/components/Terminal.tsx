@@ -63,10 +63,16 @@ const CLAUDE_COMMANDS = [
   { cmd: '/bug', desc: 'Report a bug' },
 ];
 
+export interface TerminalHandle {
+  write: (data: string) => void;
+  reset: () => void;
+}
+
 interface TerminalProps {
-  onData: (data: string) => void;
+  // Returns false when the text could not be sent.
+  onData: (data: string) => boolean;
   onResize: (cols: number, rows: number) => void;
-  onReady?: (write: (data: string) => void) => void;
+  onReady?: (terminal: TerminalHandle | null) => void;
 }
 
 export default function Terminal({ onData, onResize, onReady }: TerminalProps) {
@@ -203,6 +209,18 @@ export default function Terminal({ onData, onResize, onReady }: TerminalProps) {
     xterm.open(terminalRef.current);
     fitAddon.fit();
 
+    // Programs ask the terminal questions, like where the cursor is. The one on
+    // the computer answers. A second answer from here would be typed into the shell.
+    const ignore = () => true;
+    const ignoreQuestion = (data: string) => data.includes('?');
+    for (const prefix of [undefined, '>', '=']) xterm.parser.registerCsiHandler({ prefix, final: 'c' }, ignore);
+    for (const prefix of [undefined, '?']) {
+      xterm.parser.registerCsiHandler({ prefix, final: 'n' }, ignore);
+      xterm.parser.registerCsiHandler({ prefix, intermediates: '$', final: 'p' }, ignore);
+    }
+    xterm.parser.registerDcsHandler({ intermediates: '$', final: 'q' }, ignore);
+    for (const id of [4, 10, 11, 12]) xterm.parser.registerOscHandler(id, ignoreQuestion);
+
     xterm.onData((data) => {
       onData(data);
     });
@@ -223,11 +241,12 @@ export default function Terminal({ onData, onResize, onReady }: TerminalProps) {
     fitAddonRef.current = fitAddon;
 
     if (onReady) {
-      onReady(write);
+      onReady({ write, reset: () => xterm.reset() });
     }
 
     return () => {
       window.removeEventListener('resize', handleResize);
+      onReady?.(null);
       xterm.dispose();
       xtermRef.current = null;
     };
@@ -238,12 +257,11 @@ export default function Terminal({ onData, onResize, onReady }: TerminalProps) {
     const text = inputValue.replace(/\n/g, ' ').trim();
 
     if (text) {
-      // Save slash commands to recent
+      // Send text first, then Return. Keep it in the box if we're offline.
+      if (!onData(text)) return;
       if (text.startsWith('/')) {
         saveRecentCommand(text.split(' ')[0]);
       }
-      // Send text first, then Return
-      onData(text);
       setTimeout(() => onData('\r'), 100);
     } else {
       // No text - just send Return (for confirming selections)
@@ -293,11 +311,12 @@ export default function Terminal({ onData, onResize, onReady }: TerminalProps) {
           {/* Left side: Plus button */}
           <button
             type="button"
+            aria-label="Shortcuts"
             onClick={() => {
               inputRef.current?.blur();
               setShowDrawer(true);
             }}
-            className="w-10 h-10 flex items-center justify-center bg-secondary hover:bg-secondary/80 active:bg-secondary/60 active:scale-95 transition-transform rounded-full text-muted-foreground"
+            className="w-11 h-11 flex items-center justify-center bg-secondary hover:bg-secondary/80 active:bg-secondary/60 active:scale-95 transition-transform rounded-full text-muted-foreground"
           >
             <Plus size={22} weight="bold" />
           </button>
@@ -310,14 +329,14 @@ export default function Terminal({ onData, onResize, onReady }: TerminalProps) {
                 <button
                   type="button"
                   onClick={() => sendAction('y', true)}
-                  className="h-10 px-4 bg-primary text-primary-foreground hover:bg-primary/90 active:bg-primary/80 active:scale-95 transition-transform rounded-full text-sm font-medium"
+                  className="h-11 px-4 bg-primary text-primary-foreground hover:bg-primary/90 active:bg-primary/80 active:scale-95 transition-transform rounded-full text-sm font-medium"
                 >
                   Yes
                 </button>
                 <button
                   type="button"
                   onClick={() => sendAction('n', true)}
-                  className="h-10 px-4 bg-secondary hover:bg-secondary/80 active:bg-secondary/60 active:scale-95 transition-transform rounded-full text-foreground text-sm font-medium"
+                  className="h-11 px-4 bg-secondary hover:bg-secondary/80 active:bg-secondary/60 active:scale-95 transition-transform rounded-full text-foreground text-sm font-medium"
                 >
                   No
                 </button>
@@ -326,14 +345,16 @@ export default function Terminal({ onData, onResize, onReady }: TerminalProps) {
             <button
               type="button"
               onClick={() => onData('\x1b[A')}
-              className="w-10 h-10 flex items-center justify-center bg-secondary hover:bg-secondary/80 active:bg-secondary/60 active:scale-95 transition-transform rounded-full text-muted-foreground"
+              aria-label="Up arrow"
+              className="w-11 h-11 flex items-center justify-center bg-secondary hover:bg-secondary/80 active:bg-secondary/60 active:scale-95 transition-transform rounded-full text-muted-foreground"
             >
               <CaretUp size={22} weight="bold" />
             </button>
             <button
               type="button"
               onClick={() => onData('\x1b[B')}
-              className="w-10 h-10 flex items-center justify-center bg-secondary hover:bg-secondary/80 active:bg-secondary/60 active:scale-95 transition-transform rounded-full text-muted-foreground"
+              aria-label="Down arrow"
+              className="w-11 h-11 flex items-center justify-center bg-secondary hover:bg-secondary/80 active:bg-secondary/60 active:scale-95 transition-transform rounded-full text-muted-foreground"
             >
               <CaretDown size={22} weight="bold" />
             </button>
@@ -377,7 +398,8 @@ export default function Terminal({ onData, onResize, onReady }: TerminalProps) {
           <button
             type="button"
             onClick={handleSend}
-            className="w-10 h-10 flex items-center justify-center bg-primary text-primary-foreground rounded-full hover:bg-primary/90 active:bg-primary/80 active:scale-95 transition-transform shrink-0"
+              aria-label="Send"
+            className="w-11 h-11 flex items-center justify-center bg-primary text-primary-foreground rounded-full hover:bg-primary/90 active:bg-primary/80 active:scale-95 transition-transform shrink-0"
           >
             <ArrowUp size={20} weight="bold" />
           </button>
@@ -499,10 +521,4 @@ export default function Terminal({ onData, onResize, onReady }: TerminalProps) {
       </Drawer>
     </div>
   );
-}
-
-// Export a way to imperatively write to terminal
-export function useTerminalRef() {
-  const ref = useRef<{ write: (data: string) => void } | null>(null);
-  return ref;
 }

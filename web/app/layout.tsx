@@ -3,7 +3,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'Remoto - Terminal in your pocket',
-  description: 'Control your terminal from your phone. Run commands, monitor output, and get notifications when tasks complete. No account required.',
+  description: 'Control your terminal from your phone. Run commands and monitor output from anywhere. No account required.',
   keywords: ['terminal', 'remote terminal', 'mobile terminal', 'ssh', 'command line', 'cli', 'phone terminal', 'remote access', 'developer tools'],
   authors: [{ name: 'Pablo Stanley', url: 'https://x.com/pablostanley' }],
   creator: 'Pablo Stanley',
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
     locale: 'en_US',
     url: 'https://remoto.pablostanley.com',
     title: 'Remoto - Terminal in your pocket',
-    description: 'Control your terminal from your phone. Run commands, monitor output, and get notifications when tasks complete.',
+    description: 'Control your terminal from your phone. Run commands and monitor output from anywhere.',
     siteName: 'Remoto',
     images: [
       {
@@ -27,7 +27,7 @@ export const metadata: Metadata = {
   twitter: {
     card: 'summary_large_image',
     title: 'Remoto - Terminal in your pocket',
-    description: 'Control your terminal from your phone. Run commands, monitor output, and get notifications when tasks complete.',
+    description: 'Control your terminal from your phone. Run commands and monitor output from anywhere.',
     images: ['/remoto-og.png'],
     creator: '@pablostanley',
   },

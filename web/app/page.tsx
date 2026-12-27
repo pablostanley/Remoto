@@ -2,24 +2,14 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { Button } from "@/components/ui/button";
-import { useState, useEffect } from "react";
-import { createClient } from "@/utils/supabase/client";
+import { useState } from "react";
 import { Check, Copy } from "@phosphor-icons/react";
 
 export default function Home() {
   const [copied, setCopied] = useState(false);
-  const [user, setUser] = useState<{ email?: string } | null>(null);
-  const supabase = createClient();
-
-  useEffect(() => {
-    supabase.auth.getUser().then(({ data: { user } }) => {
-      setUser(user);
-    });
-  }, []);
 
   const handleCopy = async () => {
-    await navigator.clipboard.writeText('npm install -g remotosh && remoto');
+    await navigator.clipboard.writeText('npx remotosh');
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -28,26 +18,18 @@ export default function Home() {
     <main className="min-h-screen p-5 md:p-16 max-w-2xl mx-auto">
       <nav className="flex items-center justify-between mb-16">
         <div className="flex items-center gap-2">
-          <Image src="/logo.svg" alt="Remoto" width={28} height={28} />
+          <Image src="/logo.svg" alt="Remoto" width={28} height={28} priority />
           <span className="text-lg font-medium">remoto</span>
           <span className="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded bg-muted text-muted-foreground">beta</span>
         </div>
-        <div className="flex items-center gap-4">
-          {user ? (
-            <Link href="/dashboard">
-              <Button variant="secondary" size="sm">Dashboard</Button>
-            </Link>
-          ) : (
-            <>
-              <Link href="/login" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-                Log in
-              </Link>
-              <Link href="/signup">
-                <Button variant="secondary" size="sm">Sign up</Button>
-              </Link>
-            </>
-          )}
-        </div>
+        <a
+          href="https://github.com/pablostanley/Remoto"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="py-3 text-sm text-muted-foreground hover:text-foreground transition-colors"
+        >
+          GitHub
+        </a>
       </nav>
 
       <div className="space-y-6">
@@ -56,8 +38,8 @@ export default function Home() {
         </h1>
 
         <p className="text-muted-foreground text-lg leading-relaxed">
-          Run commands, monitor output, and get notifications when tasks complete.
-          Free to use. Still experimental.
+          Run commands and monitor output from anywhere.
+          Free, open source, and no account needed.
         </p>
 
         <div className="pt-4 space-y-6">
@@ -71,12 +53,13 @@ export default function Home() {
                 <div className="bg-card border border-border rounded-lg p-3 md:p-4 font-mono text-sm flex items-center justify-between gap-2">
                   <div>
                     <span className="text-muted-foreground select-none">$ </span>
-                    <span className="text-foreground">npm install -g remotosh && remoto</span>
+                    <span className="text-foreground">npx remotosh</span>
                   </div>
                   <button
                     onClick={handleCopy}
-                    className="text-muted-foreground hover:text-foreground transition-colors p-1"
+                    className="text-muted-foreground hover:text-foreground transition-colors p-3 -m-2"
                     title="Copy to clipboard"
+                    aria-label="Copy command"
                   >
                     {copied ? (
                       <Check size={16} weight="bold" />
@@ -112,6 +95,10 @@ export default function Home() {
           <div className="flex items-center gap-2">
             <span className="w-1 h-1 rounded-full bg-muted-foreground"></span>
             <span>Touch-friendly keyboard</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="w-1 h-1 rounded-full bg-muted-foreground"></span>
+            <span>Encrypted between your computer and your phone</span>
           </div>
         </div>
       </div>
