@@ -101,7 +101,7 @@ Run `remoto doctor` for diagnostics.
 
 - Never commit `.env` files or secrets
 - The CLI filters sensitive environment variables (see `SENSITIVE_ENV_PATTERNS` in `cli/bin/remoto.js`)
-- Report security issues privately to pablo@remoto.sh
+- Report security issues privately to [Pablo on X](https://x.com/pablostanley)
 
 ## Questions?
 

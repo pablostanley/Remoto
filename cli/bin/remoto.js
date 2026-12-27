@@ -16,6 +16,7 @@ import qrcode from 'qrcode-terminal';
 import WebSocket from 'ws';
 import chalk from 'chalk';
 import { randomBytes } from 'crypto';
+import { createRequire } from 'module';
 
 // Configuration
 const WS_SERVER_URL = process.env.REMOTO_WS_URL || 'wss://remoto-ws.fly.dev';
@@ -159,8 +160,24 @@ async function authenticate() {
 // Detect shell
 const shell = process.env.SHELL || (os.platform() === 'win32' ? 'powershell.exe' : 'zsh');
 
+// node-pty ships its macOS spawn-helper without the executable bit and fixes it
+// in an install script, which newer npm versions skip. Fix it at startup instead.
+function ensureSpawnHelperExecutable() {
+  if (os.platform() !== 'darwin') return;
+  try {
+    const require = createRequire(import.meta.url);
+    const root = path.dirname(require.resolve('node-pty/package.json'));
+    const helper = path.join(root, 'prebuilds', `darwin-${os.arch()}`, 'spawn-helper');
+    const { mode } = fs.statSync(helper);
+    if ((mode & 0o111) !== 0o111) fs.chmodSync(helper, mode | 0o111);
+  } catch (e) {
+    // Built from source, or not writable: checkPtyAvailable reports any real problem
+  }
+}
+
 // Early check for node-pty native bindings
 function checkPtyAvailable() {
+  ensureSpawnHelperExecutable();
   try {
     const testPty = pty.spawn(shell, ['-c', 'exit 0'], {
       cols: 80,
