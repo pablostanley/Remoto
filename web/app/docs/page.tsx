@@ -2,21 +2,19 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { Button } from "@/components/ui/button";
-import { useState, useEffect } from "react";
-import { createClient } from "@/utils/supabase/client";
-import { ArrowLeft, Terminal, Command, Info, Heartbeat, ArrowSquareOut, SignOut, Copy, Check } from "@phosphor-icons/react";
+import { useState } from "react";
+import { ArrowLeft, Terminal, Command, Heartbeat, Copy, Check } from "@phosphor-icons/react";
 
 const DOCS_CONTENT = `# Remoto Documentation
 
 ## How it works
 
-Remoto creates a secure tunnel between your terminal and your phone. When you run the CLI, it spawns a local shell session and connects to our relay server via WebSocket.
+Remoto creates a secure tunnel between your terminal and your phone. When you run the CLI, it starts a shell on your computer and opens an encrypted channel. There are no accounts.
 
 Scanning the QR code opens a web-based terminal on your phone that connects to the same session. Everything you type on your phone is sent to your local terminal, and all output is streamed back in real-time.
 
 - Sessions expire after 1 hour
-- Up to 5 concurrent sessions on free plan
+- If your phone loses signal, it reconnects and catches up
 - Sensitive environment variables are filtered out
 
 ## Getting started
@@ -32,20 +30,17 @@ Scanning the QR code opens a web-based terminal on your phone that connects to t
 ## CLI commands
 
 - remoto: Start a new terminal session and display the QR code
-- remoto status: Check if you're logged in
 - remoto doctor: Run diagnostics to check Node.js version, network connectivity, and node-pty
-- remoto open: Open the Remoto dashboard in your browser
-- remoto logout: Clear saved authentication token
 - remoto help: Show all available commands
 
 ## Troubleshooting
 
 ### posix_spawnp failed or spawn-helper errors
-This usually means node-pty needs to be rebuilt for your system. Install globally to fix:
-$ npm install -g remotosh
+This usually means node-pty needs to be rebuilt for your system. Update to the latest version first:
+$ npm install -g remotosh@latest
 
-### Session limit reached
-Free accounts can have up to 5 concurrent sessions. End existing sessions from the dashboard or press Ctrl+C in active terminal sessions.
+### Your computer isn't answering
+Check that your computer is awake and that remoto is still running, then tap Retry. If you closed it, run remoto again and scan the new code.
 
 ### Run diagnostics
 Use the doctor command to check your setup:
@@ -54,29 +49,21 @@ $ remoto doctor
 ## Security
 
 Remoto is designed with security in mind:
-- Sessions require two tokens: one from authentication, one from session creation
+- Terminal output and input are end-to-end encrypted. The key is in the link, after the #, and never reaches our servers
+- Anyone with the link can control your terminal until the session ends, so keep it private
 - Sensitive environment variables (API keys, secrets, tokens) are automatically filtered
-- All connections use TLS encryption
 - Sessions expire automatically after 1 hour
-- Terminal output is streamed but not stored on our servers
+- We don't store your terminal output
 `;
 
 export default function DocsPage() {
-  const [user, setUser] = useState<{ email?: string } | null>(null);
   const [copied, setCopied] = useState(false);
-  const supabase = createClient();
 
   const handleCopyDocs = async () => {
     await navigator.clipboard.writeText(DOCS_CONTENT);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
-
-  useEffect(() => {
-    supabase.auth.getUser().then(({ data: { user } }) => {
-      setUser(user);
-    });
-  }, []);
 
   return (
     <main className="min-h-screen p-5 md:p-16 max-w-2xl mx-auto">
@@ -89,22 +76,14 @@ export default function DocsPage() {
           <span className="text-muted-foreground">/</span>
           <span className="text-muted-foreground">docs</span>
         </div>
-        <div className="flex items-center gap-4">
-          {user ? (
-            <Link href="/dashboard">
-              <Button variant="secondary" size="sm">Dashboard</Button>
-            </Link>
-          ) : (
-            <>
-              <Link href="/login" className="text-sm text-muted-foreground hover:text-foreground transition-colors">
-                Log in
-              </Link>
-              <Link href="/signup">
-                <Button variant="secondary" size="sm">Sign up</Button>
-              </Link>
-            </>
-          )}
-        </div>
+        <a
+          href="https://github.com/pablostanley/Remoto"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="py-3 text-sm text-muted-foreground hover:text-foreground transition-colors"
+        >
+          GitHub
+        </a>
       </nav>
 
       <div className="space-y-12">
@@ -145,7 +124,7 @@ export default function DocsPage() {
           <div className="bg-card border border-border rounded-lg p-4 md:p-6 space-y-4">
             <p className="text-muted-foreground leading-relaxed">
               Remoto creates a secure tunnel between your terminal and your phone. When you run the CLI,
-              it spawns a local shell session and connects to our relay server via WebSocket.
+              it starts a shell on your computer and opens an encrypted channel. There are no accounts.
             </p>
             <p className="text-muted-foreground leading-relaxed">
               Scanning the QR code opens a web-based terminal on your phone that connects to the same session.
@@ -158,7 +137,7 @@ export default function DocsPage() {
               </div>
               <div className="flex items-start gap-2">
                 <span className="w-1 h-1 rounded-full bg-muted-foreground mt-2"></span>
-                <span className="text-muted-foreground">Up to 5 concurrent sessions on free plan</span>
+                <span className="text-muted-foreground">If your phone loses signal, it reconnects and catches up</span>
               </div>
               <div className="flex items-start gap-2">
                 <span className="w-1 h-1 rounded-full bg-muted-foreground mt-2"></span>
@@ -213,24 +192,9 @@ export default function DocsPage() {
               description="Start a new terminal session and display the QR code"
             />
             <CommandCard
-              icon={<Info size={18} />}
-              command="remoto status"
-              description="Check if you're logged in"
-            />
-            <CommandCard
               icon={<Heartbeat size={18} />}
               command="remoto doctor"
               description="Run diagnostics to check Node.js version, network connectivity, and node-pty"
-            />
-            <CommandCard
-              icon={<ArrowSquareOut size={18} />}
-              command="remoto open"
-              description="Open the Remoto dashboard in your browser"
-            />
-            <CommandCard
-              icon={<SignOut size={18} />}
-              command="remoto logout"
-              description="Clear saved authentication token"
             />
             <CommandCard
               icon={<Command size={18} />}
@@ -248,18 +212,18 @@ export default function DocsPage() {
             <div className="bg-card border border-border rounded-lg p-4 md:p-6 space-y-3">
               <h3 className="font-medium">posix_spawnp failed or spawn-helper errors</h3>
               <p className="text-sm text-muted-foreground">
-                This usually means node-pty needs to be rebuilt for your system. Install globally to fix:
+                This usually means node-pty needs to be rebuilt for your system. Update to the latest version first:
               </p>
               <code className="block bg-muted rounded-lg p-3 font-mono text-sm">
-                npm install -g remotosh
+                npm install -g remotosh@latest
               </code>
             </div>
 
             <div className="bg-card border border-border rounded-lg p-4 md:p-6 space-y-3">
-              <h3 className="font-medium">Session limit reached</h3>
+              <h3 className="font-medium">Your computer isn&apos;t answering</h3>
               <p className="text-sm text-muted-foreground">
-                Free accounts can have up to 5 concurrent sessions. End existing sessions from the{" "}
-                <Link href="/dashboard/sessions" className="underline hover:text-foreground">dashboard</Link> or press Ctrl+C in active terminal sessions.
+                Check that your computer is awake and that remoto is still running, then tap Retry.
+                If you closed it, run remoto again and scan the new code.
               </p>
             </div>
 
@@ -285,7 +249,7 @@ export default function DocsPage() {
             <ul className="space-y-2 text-sm text-muted-foreground">
               <li className="flex items-start gap-2">
                 <span className="w-1 h-1 rounded-full bg-muted-foreground mt-2"></span>
-                <span>Sessions require two tokens: one from authentication, one from session creation</span>
+                <span>Terminal output and input are end-to-end encrypted. The key is in the link, after the #, and never reaches our servers</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="w-1 h-1 rounded-full bg-muted-foreground mt-2"></span>
@@ -293,7 +257,7 @@ export default function DocsPage() {
               </li>
               <li className="flex items-start gap-2">
                 <span className="w-1 h-1 rounded-full bg-muted-foreground mt-2"></span>
-                <span>All connections use TLS encryption</span>
+                <span>Anyone with the link can control your terminal until the session ends, so keep it private</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="w-1 h-1 rounded-full bg-muted-foreground mt-2"></span>
@@ -301,7 +265,7 @@ export default function DocsPage() {
               </li>
               <li className="flex items-start gap-2">
                 <span className="w-1 h-1 rounded-full bg-muted-foreground mt-2"></span>
-                <span>Terminal output is streamed but not stored on our servers</span>
+                <span>We don&apos;t store your terminal output</span>
               </li>
             </ul>
           </div>
