@@ -7,11 +7,11 @@ export const metadata: Metadata = {
   keywords: ['terminal', 'remote terminal', 'mobile terminal', 'ssh', 'command line', 'cli', 'phone terminal', 'remote access', 'developer tools'],
   authors: [{ name: 'Pablo Stanley', url: 'https://x.com/pablostanley' }],
   creator: 'Pablo Stanley',
-  metadataBase: new URL('https://remoto.sh'),
+  metadataBase: new URL('https://remoto.pablostanley.com'),
   openGraph: {
     type: 'website',
     locale: 'en_US',
-    url: 'https://remoto.sh',
+    url: 'https://remoto.pablostanley.com',
     title: 'Remoto - Terminal in your pocket',
     description: 'Control your terminal from your phone. Run commands, monitor output, and get notifications when tasks complete.',
     siteName: 'Remoto',

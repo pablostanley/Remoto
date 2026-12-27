@@ -11,6 +11,7 @@ const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 
 // Allowed origins for WebSocket connections
 const ALLOWED_ORIGINS = [
+  'https://remoto.pablostanley.com',
   'https://remoto.sh',
   'https://www.remoto.sh',
   'http://localhost:3000',  // Local dev

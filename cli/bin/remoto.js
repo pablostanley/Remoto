@@ -19,7 +19,7 @@ import { randomBytes } from 'crypto';
 
 // Configuration
 const WS_SERVER_URL = process.env.REMOTO_WS_URL || 'wss://remoto-ws.fly.dev';
-const WEB_APP_URL = process.env.REMOTO_WEB_URL || 'https://www.remoto.sh';
+const WEB_APP_URL = process.env.REMOTO_WEB_URL || 'https://remoto.pablostanley.com';
 const CONFIG_DIR = path.join(os.homedir(), '.remoto');
 const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
 
@@ -198,7 +198,7 @@ let cols = process.stdout.columns || 80;
 let rows = process.stdout.rows || 24;
 
 // Version
-const VERSION = '1.3.5';
+const VERSION = '1.3.6';
 
 // Show help
 function showHelp() {
@@ -213,7 +213,7 @@ function showHelp() {
   console.log('    remoto help         Show this help message');
   console.log('    remoto --version    Show version\n');
   console.log('  ' + chalk.bold('More info:'));
-  console.log(chalk.dim('    https://remoto.sh\n'));
+  console.log(chalk.dim('    https://remoto.pablostanley.com\n'));
 }
 
 // Show version
@@ -288,7 +288,7 @@ async function runDoctor() {
       console.log(chalk.yellow('  ? network: server returned ' + response.status));
     }
   } catch (err) {
-    console.log(chalk.red('  ✗ network: cannot reach remoto.sh'));
+    console.log(chalk.red('  ✗ network: cannot reach remoto.pablostanley.com'));
     issues++;
   }
 
